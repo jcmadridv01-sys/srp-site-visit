@@ -81,7 +81,7 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--caramel)
 .cats::-webkit-scrollbar{display:none}
 .cats button{flex:none;border:0;background:#EDEDED;color:var(--ink);border-radius:10px;padding:9px 16px;font-size:14px;font-weight:500}
 .cats button.on{background:var(--caramel);color:#fff;font-weight:600}
-#areas[data-filter="in"] .area:not([data-kind="in"]),#areas[data-filter="out"] .area:not([data-kind="out"]),#areas[data-filter="wp"] .area:not([data-kind="wp"]){display:none}
+#areas[data-filter="in"] .area:not([data-kind="in"]),#areas[data-filter="out"] .area:not([data-kind="out"]),#areas[data-filter="wp"] .area:not([data-kind="wp"]),#areas[data-filter="cab"] .area:not([data-kind="cab"]){display:none}
 .wprows{display:flex;flex-direction:column;gap:10px;margin-bottom:10px}
 .wprow{display:grid;grid-template-columns:1fr auto;gap:8px;align-items:center;background:#FAF6F1;border:1px solid #EADFD3;border-radius:12px;padding:10px}
 .wprow select{grid-column:1/2;font-size:15px;padding:8px 10px;border-radius:10px;border:1px solid #E2E2E2;background:#fff}

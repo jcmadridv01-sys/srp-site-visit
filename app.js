@@ -31,13 +31,12 @@ const sizeKind = t => /^(House|Soffit|Pressure)/.test(t)?'house':/^Fence/.test(t
 const SURF_HOUSE = ['Walls & trim','Soffit & fascia'];
 const HEIGHTS = ['Standard (8–9 ft)','10 ft','12 ft','Over 12 ft'];
 const SURF_IN = ['Walls','Ceiling','Baseboards','Crown molding','Wood paneling / wainscot'];
+const COUNTS_IN_OLD = [['gabPuertas','Cabinet doors'],['gabCajones','Cabinet drawers']];
 const COUNTS_IN = [
   ['puertas','Doors (1 per side)'],
   ['marcos','Door frames'],
   ['ventanas','Windows / window trim'],
   ['closets','Closet / bifold doors'],
-  ['gabPuertas','Cabinet doors'],
-  ['gabCajones','Cabinet drawers'],
   ['heaters','Baseboard heaters (mask around)']
 ];
 const REPAIRS = [
@@ -114,6 +113,16 @@ function wpNoteHTML(r){ return wpRowNotes(r).map(n=>`<span class="${n.bad?'bad':
 function wpTotals(a){ const R=a.wpRows||[]; const sum=k=>R.filter(r=>r.k===k).reduce((t,r)=>t+wpSf(r),0);
   const open=R.filter(r=>r.k==='open'&&wpSf(r)>20).reduce((t,r)=>t+wpSf(r),0);
   return {walls:Math.max(0,Math.round(sum('wall')-open)), ceil:Math.round(sum('ceil')), open:Math.round(open)}; }
+const TYPES_CAB = ['Cabinets — Kitchen','Cabinets — Kitchen island','Cabinets — Bathroom vanity','Cabinets — Laundry room','Cabinets — Bar / butler pantry','Cabinets — Built-ins / bookshelves','Cabinets — Garage','Cabinets — Other'];
+const CAB_RUN = [{v:'None',d:'doors & drawers only'},{v:'Small',d:'vanity or under 8 ft of cabinets'},{v:'Medium',d:'8–16 ft of cabinets'},{v:'Large',d:'16–25 ft'},{v:'Extra large',d:'over 25 ft'}];
+const CAB_COUNTS = [['gabPuertas','Cabinet doors (count each door once)'],['gabCajones','Drawer fronts'],['cabVidrio','Glass doors (mask the glass)'],['cabPaneles','End panels / side panels'],['cabAgujeros','Hardware holes to fill (each hole)']];
+const CAB_MAT = ['Real wood','MDF','Laminate / thermofoil','Metal'];
+const CAB_FIN = [{v:'Stained wood',d:'natural wood color'},{v:'Already painted',d:''},{v:'Factory finish / lacquer',d:''}];
+const CAB_COND = ['Grease / kitchen grime','Peeling or chipped paint','Oak grain to fill (smooth look)','Water damage','Big color change'];
+const CAB_EXTRA = ['Crown molding / light rail on cabinets','Inside of cabinets painted','Hinges painted to match'];
+const CAB_HW = ['Keep same hardware','New hardware, same holes','New hardware, fill old holes'];
+const CAB_SHEEN = ['Satin','Semi-gloss','Gloss'];
+const CAB_METHOD = [{v:'Sprayed',d:'doors removed, smooth factory look'},{v:'Brush & roll',d:''}];
 const TYPES_IN = ['Bedroom','Master bedroom','Living room','Foyer','Dining room','Kitchen','Kitchen island','Bathroom','Master bathroom','Half bath','Hallway','Stairway','Office','Laundry room','Closet','Entry','Garage (interior)','Other interior'];
 const TYPES_OUT = ['House — exterior walls','Soffit & fascia','Lanai / porch ceiling','Doors & garage','Windows & shutters','Pressure washing','Garage floor / concrete','Fence / gate','Storage shed','Other exterior'];
 
@@ -175,7 +184,7 @@ async function deleteVisit(id){
 window.addEventListener('beforeunload',e=>{ if(!db && state.areas.length){ e.preventDefault(); e.returnValue=''; } });
 document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='hidden' && db){ clearTimeout(saveT); saveNow(); } });
 
-const APP_VER='16';
+const APP_VER='17';
 // ---------- Saved visits list ----------
 const fmtD=iso=>{ try{ return new Date(iso).toLocaleString('en-US',{month:'short',day:'numeric',year:'numeric',hour:'numeric',minute:'2-digit'}); }catch(e){ return ''; } };
 async function openVisits(){
@@ -215,6 +224,7 @@ const esc = s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'
 function toast(m){ const t=$('#toast'); t.textContent=m; t.hidden=false; clearTimeout(t._t); t._t=setTimeout(()=>t.hidden=true,Math.max(2600,m.length*70)); }
 const isOut = a=> TYPES_OUT.includes(a.tipo);
 const isWp = a=> /^Wallpaper/.test(a.tipo||'');
+const isCab = a=> /^Cabinets/.test(a.tipo||'');
 const CO_CITIES=['Steamboat Springs','Hayden','Oak Creek','Craig'];
 const stateOf = c=> CO_CITIES.includes(c)?'Colorado':(c==='Other'?'—':'Florida');
 
@@ -222,6 +232,8 @@ function newArea(tipo){
   const n = state.areas.filter(a=>a.tipo===tipo).length;
   if(/^Wallpaper/.test(tipo)) return {id:'A'+Math.random().toString(36).slice(2,8), tipo, nombre: n? `${tipo} ${n+1}`:tipo,
     wpTipo:'Traditional paste and non-woven', wpRows:[{id:'R'+Math.random().toString(36).slice(2,7),k:'wall',w:'',h:''}], wpOpts:[], wpRm:'None', sup:[], extras:[], cnt:{}, cond:[], nota:'', fotos:[]};
+  if(/^Cabinets/.test(tipo)) return {id:'A'+Math.random().toString(36).slice(2,8), tipo, nombre: n? `${tipo} ${n+1}`:tipo,
+    cabRun:/vanity/i.test(tipo)?'Small':'Medium', cabMat:'', cabFin:'', cabExtra:[], cabHw:'Keep same hardware', cabSheen:'Satin', cabMetodo:'Sprayed', color:'', sup:[], extras:[], cnt:{}, cond:[], nota:'', fotos:[]};
   return {id:'A'+Math.random().toString(36).slice(2,8), tipo, nombre: n? `${tipo} ${n+1}`:tipo,
     tam:'Medium', altura:HEIGHTS[0], sup: /^House/.test(tipo)?[...SURF_HOUSE]:(isOutT(tipo)?[]:['Walls']), ancho:'Standard', mat:'', shutTipo:'', shutPrep:'', extras:[], cnt:{}, cond:[], nota:'', fotos:[]};
 }
@@ -305,8 +317,40 @@ function wpAreaHTML(a,i){
       <div class="sub">Note</div><textarea rows="2" data-f="nota" placeholder="Seams, pattern direction, where the paper is stored…">${esc(a.nota)}</textarea>
     </div></div>`;
 }
+function cabAreaHTML(a,i){
+  a.cabExtra=a.cabExtra||[]; a.cond=a.cond||[];
+  const ph=phHTML(a.fotos.filter(f=>!f.ex));
+  const mainLbl = state.modo==='despues' ? 'AFTER photo' : 'BEFORE photo';
+  const mainTipo = state.modo==='despues' ? 'despues' : 'antes';
+  return `<div class="area" data-id="${a.id}" data-kind="cab">
+    <div class="area-top"><div class="num">${i+1}</div><div class="tt"><small>Cabinets</small><input value="${esc(a.nombre)}" data-f="nombre" aria-label="Area name"></div><button class="del" data-delarea>Delete</button></div>
+    <div class="area-body">
+      <div class="sub">Photos</div><p class="mini">Take: the whole cabinet area, one door close-up (front and inside), and any damage.</p>
+      <div class="photos">${ph}</div>
+      <div class="photo-btns">
+        <label>${mainLbl}<input type="file" accept="image/*" capture="environment" data-photo="${mainTipo}"></label>
+        <label class="alt">From gallery<input type="file" accept="image/*" multiple data-photo="${mainTipo}"></label>
+      </div>
+      <div class="sub">Count</div><p class="mini">Count each door once (front and back are included). Count every drawer front.</p>${steppers(CAB_COUNTS, a.cnt)}
+      <div class="sub">Cabinet boxes &amp; face frames</div><p class="mini">The cabinet frames around the doors. Just look: how long is the row of cabinets (upper + lower together)? Pick "None" if only doors and drawers get painted.</p>${chips(CAB_RUN, v=>(a.cabRun||'Medium')===v, 'cabrun')}
+      <div class="sub">Material</div>${chips(CAB_MAT, v=>a.cabMat===v, 'cabmat')}
+      <div class="sub">Finish now</div>${chips(CAB_FIN, v=>a.cabFin===v, 'cabfin')}
+      <div class="sub">Condition</div>${chips(CAB_COND, v=>a.cond.includes(v), 'cond')}
+      <div class="sub">Also painted (only if the customer wants it)</div>${chips(CAB_EXTRA, v=>a.cabExtra.includes(v), 'cabx')}
+      <div class="sub">Hardware (knobs and pulls)</div>${chips(CAB_HW, v=>(a.cabHw||CAB_HW[0])===v, 'cabhw')}
+      <div class="sub">Paint</div><p class="mini">SW Emerald Urethane Trim Enamel. Pick the sheen the customer wants.</p>${chips(CAB_SHEEN, v=>(a.cabSheen||'Satin')===v, 'cabsh')}
+      <div class="sub">How it is painted</div>${chips(CAB_METHOD, v=>(a.cabMetodo||'Sprayed')===v, 'cabmet')}
+      <div class="sub">Color</div><input data-f="color" value="${esc(a.color||'')}" placeholder="Color name / number, if the customer knows it">
+      <div class="sub">Extra work / details</div>
+      <p class="mini">Broken doors, missing pieces, water damage… Each detail with its own photo so it can be priced separately.</p>
+      ${(a.extras||[]).map((x,k)=>extraHTML(a,x,k)).join('')}
+      <button class="btn-extra" data-addex>+ Add extra work</button>
+      <div class="sub">Note</div><textarea rows="2" data-f="nota" placeholder="Anything important for the estimate…">${esc(a.nota)}</textarea>
+    </div></div>`;
+}
 function areaHTML(a,i){
   if(isWp(a)) return wpAreaHTML(a,i);
+  if(isCab(a)) return cabAreaHTML(a,i);
   a.extras=a.extras||[];
   const out=isOut(a);
   const ph=phHTML(a.fotos.filter(f=>!f.ex));
@@ -326,7 +370,7 @@ function areaHTML(a,i){
       <div class="sub">Ceiling height</div>${chips(HEIGHTS, v=>a.altura===v, 'alt')}
       <div class="sub">What gets painted?</div>${chips(SURF_IN, v=>a.sup.includes(v), 'sup')}
       ${a.sup.includes('Walls')?`<div class="sub">Wall paint</div>${sel(INT_WALL_PAINT, INT_WALL_PAINT.includes(a.pinturaInt)?a.pinturaInt:intWallDef(), 'pinturaInt', 'Wall paint')}`:''}
-      ${trimHTML(a,'doors (wood or metal), door frames, baseboards, window trim, closets and cabinets')}
+      ${trimHTML(a,'doors (wood or metal), door frames, baseboards, window trim and closets')}
       ${a.sup.includes('Ceiling')?`<div class="sub">Ceiling paint</div>${sel(INT_CEIL_PAINT, INT_CEIL_PAINT.includes(a.pinturaTecho)?a.pinturaTecho:INT_CEIL_PAINT[0], 'pinturaTecho', 'Ceiling paint')}`:''}`}
       ${out&&sizeKind(a.tipo)?`
       <div class="sub">Size</div><p class="mini">${SIZE_HELP[sizeKind(a.tipo)]}</p>${chips(SIZES_OUT[sizeKind(a.tipo)], v=>a.tam===v, 'tam')}`:''}
@@ -338,7 +382,7 @@ function areaHTML(a,i){
       <div class="sub">Soffit / overhang width</div>${chips(SOFFIT_W, v=>(a.ancho||'Standard')===v, 'ancho')}
       <div class="sub">Soffit material</div>${chips(SOFFIT_MAT, v=>a.mat===v, 'mat')}
       <div class="sub">Soffit paint</div>${sel(SOFFIT_PAINT, a.pinturaSoffit||SOFFIT_PAINT[0], 'pinturaSoffit', 'Soffit paint')}`:''}
-      <div class="sub">Count</div>${steppers(out?COUNTS_OUT:COUNTS_IN, a.cnt)}
+      <div class="sub">Count</div>${steppers(out?COUNTS_OUT:[...COUNTS_IN,...COUNTS_IN_OLD.filter(([k])=>(a.cnt[k]||0)>0)], a.cnt)}
       ${out&&((a.cnt.shutters||0)>0||/shutters/i.test(a.tipo))?`
       <div class="sub">Shutter type</div>${chips(SHUT_TYPE, v=>a.shutTipo===v, 'sht')}
       <div class="sub">Shutter prep</div>${chips(SHUT_PREP, v=>a.shutPrep===v, 'shp')}`:''}
@@ -369,11 +413,13 @@ function renderChecks(){
   const wpNo = A.filter(a=>isWp(a)&&(()=>{const t=wpTotals(a); return t.walls+t.ceil===0;})()).map(a=>a.nombre);
   const wpBad = A.filter(a=>isWp(a)&&(a.wpRows||[]).some(r=>wpRowNotes(r).some(n=>n.bad))).map(a=>a.nombre);
   const wpOdd = A.filter(a=>isWp(a)&&(a.wpRows||[]).some(r=>wpRowNotes(r).some(n=>n.warn))).map(a=>a.nombre);
+  const cabNo = A.filter(a=>isCab(a)&&!['gabPuertas','gabCajones','cabVidrio','cabPaneles'].some(k=>(a.cnt||{})[k]>0)&&(a.cabRun||'Medium')==='None').map(a=>a.nombre);
   const skNo = A.flatMap(a=>(a.extras||[]).filter(x=>isSkim(x)&&!a.fotos.some(f=>f.ex===x.id)).map(()=>a.nombre));
   const items=[
     [!!c.nombre.trim(),'Customer name'],
     [!!c.dir.trim(),'Address'],
     [A.length>0, A.length? `${A.length} area(s)` : 'At least one area'],
+    ...(A.some(isCab) ? [[cabNo.length===0, cabNo.length? `Cabinets need door / drawer count: ${cabNo.join(', ')}` : 'Cabinets counted']] : []),
     ...(A.some(isWp) ? [[wpNo.length===0, wpNo.length? `Wallpaper needs measurements: ${wpNo.join(', ')}` : 'Wallpaper measured']] : []),
     ...(wpBad.length ? [[false, `Wallpaper size can't be read: ${wpBad.join(', ')}`]] : []),
     ...(wpOdd.length ? [[false, `Check wallpaper sizes (feet or inches?): ${wpOdd.join(', ')}`]] : []),
@@ -400,6 +446,13 @@ $('#areas').addEventListener('click',e=>{
   else if(b.dataset.tex){ a.textura=b.dataset.tex; }
   else if(b.dataset.etex){ a.texturaExt=b.dataset.etex; }
   else if(b.dataset.mat){ a.mat = a.mat===b.dataset.mat?'':b.dataset.mat; }
+  else if(b.dataset.cabrun){ a.cabRun=b.dataset.cabrun; }
+  else if(b.dataset.cabmat){ a.cabMat = a.cabMat===b.dataset.cabmat?'':b.dataset.cabmat; }
+  else if(b.dataset.cabfin){ a.cabFin = a.cabFin===b.dataset.cabfin?'':b.dataset.cabfin; }
+  else if(b.dataset.cabx){ const v=b.dataset.cabx; a.cabExtra=(a.cabExtra||[]).includes(v)?a.cabExtra.filter(x=>x!==v):[...(a.cabExtra||[]),v]; }
+  else if(b.dataset.cabhw){ a.cabHw=b.dataset.cabhw; }
+  else if(b.dataset.cabsh){ a.cabSheen=b.dataset.cabsh; }
+  else if(b.dataset.cabmet){ a.cabMetodo=b.dataset.cabmet; }
   else if(b.dataset.wpt){ a.wpTipo=b.dataset.wpt; }
   else if(b.dataset.wpo){ const v=b.dataset.wpo; a.wpOpts=(a.wpOpts||[]).includes(v)?a.wpOpts.filter(x=>x!==v):[...(a.wpOpts||[]),v]; }
   else if(b.dataset.wprm){ a.wpRm=b.dataset.wprm; }
@@ -465,7 +518,7 @@ function compress(file){
 
 // ---------- Selector de tipo ----------
 function fillGrid(id,list,kind){ $(id).innerHTML=list.map(t=>`<button data-t="${esc(t)}"><span class="gname">${esc(t)}</span><span class="grow"><span class="gsub">${kind}</span><span class="gplus">+</span></span></button>`).join(''); }
-fillGrid('#gridIn',TYPES_IN,'Interior'); fillGrid('#gridOut',TYPES_OUT,'Exterior'); fillGrid('#gridWp',TYPES_WP.map(t=>t),'Wallpaper');
+fillGrid('#gridIn',TYPES_IN,'Interior'); fillGrid('#gridOut',TYPES_OUT,'Exterior'); fillGrid('#gridWp',TYPES_WP.map(t=>t),'Wallpaper'); fillGrid('#gridCab',TYPES_CAB,'Cabinets');
 $('#addArea').onclick=()=>{ $('#picker').hidden=false; };
 $('#pickClose').onclick=()=>{ $('#picker').hidden=true; };
 $('#picker').addEventListener('click',e=>{
@@ -476,9 +529,20 @@ $('#picker').addEventListener('click',e=>{
 });
 
 // ---------- Resumen y PDF ----------
-function labelCnt(k,out){ const all=out?[...COUNTS_OUT,...COUNTS_IN,...REPAIRS]:[...COUNTS_IN,...REPAIRS,...COUNTS_OUT]; return (all.find(x=>x[0]===k)||[k,k])[1]; }
+function labelCnt(k,out){ const all=out?[...COUNTS_OUT,...COUNTS_IN,...COUNTS_IN_OLD,...REPAIRS]:[...COUNTS_IN,...COUNTS_IN_OLD,...REPAIRS,...COUNTS_OUT]; return (all.find(x=>x[0]===k)||[k,k])[1]; }
 function areaLines(a){
   const L=[];
+  if(isCab(a)){ const z=CAB_RUN.find(x=>x.v===(a.cabRun||'Medium'));
+    const c=CAB_COUNTS.filter(([k])=>(a.cnt[k]||0)>0).map(([k,l])=>`${l.replace(/ \(.*\)/,'')}: ${a.cnt[k]}`);
+    L.push(c.length?c.join('   ·   '):'Doors / drawers: none counted');
+    L.push(`Boxes & face frames: ${a.cabRun||'Medium'}${z&&z.d?' ('+z.d+')':''}`);
+    L.push(`Material: ${a.cabMat||'—'}   ·   Finish now: ${a.cabFin||'—'}`);
+    L.push(`Paint: SW Emerald Urethane Trim Enamel ${(a.cabSheen||'Satin').toLowerCase()}   ·   ${a.cabMetodo||'Sprayed'}${a.color?'   ·   Color: '+a.color:''}`);
+    L.push(`Hardware: ${a.cabHw||CAB_HW[0]}`);
+    if((a.cabExtra||[]).length) L.push(`Also painted: ${a.cabExtra.join(', ')}`);
+    if(a.cond.length) L.push(`Condition: ${a.cond.join(', ')}`);
+    if(a.nota.trim()) L.push(`Note: ${a.nota.trim()}`);
+    return L; }
   if(isWp(a)){ const t=wpTotals(a);
     L.push(`Paper type: ${a.wpTipo||'—'} (customer supplies the paper)`);
     (a.wpRows||[]).forEach((r,j)=>{ const sf=wpSf(r); const fi=(r.w&&r.h)?` (${ftIn(+r.w)} × ${ftIn(+r.h)})`:''; L.push(`${WP_SURF[r.k]} ${j+1}: ${r.w||'?'} × ${r.h||'?'} in${fi} = ${sf.toFixed(1)} sq ft${r.k==='open'&&sf<=20?' (not deducted)':''}`); });
@@ -641,7 +705,7 @@ $('#cats').addEventListener('click',e=>{ const b=e.target.closest('button[data-f
   $('#cats').querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b)); $('#areas').dataset.filter=b.dataset.f; });
 $('#pickTabs').addEventListener('click',e=>{ const b=e.target.closest('button[data-p]'); if(!b) return;
   $('#pickTabs').querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b));
-  $('#gridIn').hidden=b.dataset.p!=='in'; $('#gridOut').hidden=b.dataset.p!=='out'; $('#gridWp').hidden=b.dataset.p!=='wp'; });
+  $('#gridIn').hidden=b.dataset.p!=='in'; $('#gridOut').hidden=b.dataset.p!=='out'; $('#gridWp').hidden=b.dataset.p!=='wp'; $('#gridCab').hidden=b.dataset.p!=='cab'; });
 $('#startBtn').onclick=()=>{ $('#splash').hidden=true; };
 function splashLabel(){ const has=!isBlankVisit(state); $('#startBtn').textContent= has? `Continue visit: ${state.cliente.nombre.trim()||'(no name)'}` : 'Start visit'; $('#splashNew').hidden=!has; }
 $('#splashNew').onclick=async()=>{ await saveNow(); state=blank(); photos.clear(); renderClient(); renderAreas(); $('#splash').hidden=true; go('visit'); toast(db?'New visit — the last one is saved':'New visit'); };
