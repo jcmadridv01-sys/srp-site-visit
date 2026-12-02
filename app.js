@@ -175,7 +175,7 @@ async function deleteVisit(id){
 window.addEventListener('beforeunload',e=>{ if(!db && state.areas.length){ e.preventDefault(); e.returnValue=''; } });
 document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='hidden' && db){ clearTimeout(saveT); saveNow(); } });
 
-const APP_VER='15';
+const APP_VER='16';
 // ---------- Saved visits list ----------
 const fmtD=iso=>{ try{ return new Date(iso).toLocaleString('en-US',{month:'short',day:'numeric',year:'numeric',hour:'numeric',minute:'2-digit'}); }catch(e){ return ''; } };
 async function openVisits(){
@@ -212,7 +212,7 @@ document.addEventListener('click',async e=>{
 // ---------- Utilidades ----------
 const $ = s=>document.querySelector(s);
 const esc = s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-function toast(m){ const t=$('#toast'); t.textContent=m; t.hidden=false; clearTimeout(t._t); t._t=setTimeout(()=>t.hidden=true,2600); }
+function toast(m){ const t=$('#toast'); t.textContent=m; t.hidden=false; clearTimeout(t._t); t._t=setTimeout(()=>t.hidden=true,Math.max(2600,m.length*70)); }
 const isOut = a=> TYPES_OUT.includes(a.tipo);
 const isWp = a=> /^Wallpaper/.test(a.tipo||'');
 const CO_CITIES=['Steamboat Springs','Hayden','Oak Creek','Craig'];
@@ -575,6 +575,7 @@ function summaryText(){
   return `${state.modo==='despues'?'COMPLETED JOB':'ESTIMATE VISIT'} — ${c.nombre||'(no name)'}\n${c.dir}, ${c.ciudad}\n${state.areas.length} area(s): ${state.areas.map(a=>a.nombre).join(', ')}`;
 }
 
+let readyFiles=null;
 $('#sendBtn').onclick=async()=>{
   if(!state.areas.length){ toast('Add at least one area'); return; }
   if(!window.jspdf){ toast('No connection: could not create the PDF'); return; }
@@ -582,18 +583,33 @@ $('#sendBtn').onclick=async()=>{
   try{
     const pdf=await buildPDF(); const base=fileBase();
     const fPdf=new File([pdf],base+'.pdf',{type:'application/pdf'});
-    const fJson=new File([jsonExport()],base+'.json',{type:'application/json'});
-    $('#busy').hidden=true;
-    const data={files:[fPdf,fJson], title:base, text:summaryText()};
-    if(navigator.canShare && navigator.canShare(data)){
-      try{ await navigator.share(data); toast('Report sent'); return; }catch(e){ if(e.name==='AbortError') return; }
-    }
-    if(navigator.canShare && navigator.canShare({files:[fPdf]})){
-      try{ await navigator.share({files:[fPdf], title:base}); toast('Report sent'); return; }catch(e){ if(e.name==='AbortError') return; }
-    }
-    download(fPdf); setTimeout(()=>download(fJson),400); toast('Report downloaded. Send it to the office by WhatsApp or email.');
+    // Android share menus refuse .json files, so the data file goes as plain text (same content)
+    const fData=new File([jsonExport()],base+'-data.txt',{type:'text/plain'});
+    readyFiles={pdf:fPdf,data:fData,base};
+    $('#busy').hidden=true; $('#ready').hidden=false;   // building the PDF takes seconds; the share menu needs a fresh tap
   }catch(err){ $('#busy').hidden=true; console.error(err); toast('Error creating the report'); }
 };
+async function shareReport(){
+  const r=readyFiles; if(!r) return;
+  const tries=[{files:[r.pdf,r.data], title:r.base, text:summaryText()},{files:[r.pdf,r.data], title:r.base},{files:[r.pdf], title:r.base}];
+  for(const data of tries){
+    if(!(navigator.canShare && navigator.canShare(data))) continue;
+    try{ await navigator.share(data); $('#ready').hidden=true;
+      if(data.files.length===1){ download(r.data); toast('PDF sent. The data file was saved to this phone: send it to Julio too.'); }
+      else toast('Report sent');
+      return;
+    }catch(e){ if(e.name==='AbortError') return; console.warn(e); }
+  }
+  saveReport(true);
+}
+function saveReport(fallback){
+  const r=readyFiles; if(!r) return;
+  download(r.pdf); setTimeout(()=>download(r.data),400); $('#ready').hidden=true;
+  toast(fallback?'This phone could not open the share menu. The 2 files were saved in Downloads: attach them in WhatsApp or Gmail and send to Julio.':'Saved in Downloads. Attach both files in WhatsApp or Gmail and send to Julio.');
+}
+$('#shareNow').onclick=shareReport;
+$('#saveNow').onclick=()=>saveReport(false);
+$('#rClose').onclick=()=>{ $('#ready').hidden=true; };
 function download(f){ const a=document.createElement('a'); a.href=URL.createObjectURL(f); a.download=f.name; document.body.appendChild(a); a.click(); setTimeout(()=>{URL.revokeObjectURL(a.href); a.remove();},2000); }
 
 $('#newBtn').onclick=e=>{

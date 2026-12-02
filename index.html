@@ -154,6 +154,18 @@
   </div>
 </div>
 
+<!-- Report ready: second tap opens the share menu (Android needs a fresh tap) -->
+<div class="sheet" id="ready" hidden>
+  <div class="sheet-box">
+    <div class="sheet-grab"></div>
+    <div class="sheet-head"><h2>Report ready</h2><button class="x" id="rClose" aria-label="Close">✕</button></div>
+    <p class="hint">Tap the button, choose <b>WhatsApp</b> or <b>Gmail</b>, and send it to Julio. Two files go together: the PDF report and the data file.</p>
+    <p class="hint">Julio's email: <b>info@sarasotaresidentialpainting.com</b></p>
+    <button class="btn-primary" id="shareNow">Send to Julio</button>
+    <button class="btn-ghost" id="saveNow">Save to this phone instead</button>
+  </div>
+</div>
+
 <div class="toast" id="toast" hidden></div>
 <div class="busy" id="busy" hidden><div class="spin"></div><div id="busyTxt">Preparing report…</div></div>
 
