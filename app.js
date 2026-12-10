@@ -37,7 +37,8 @@ const COUNTS_IN = [
   ['marcos','Door frames'],
   ['ventanas','Windows / window trim'],
   ['closets','Closet / bifold doors'],
-  ['heaters','Baseboard heaters (mask around)']
+  ['heaters','Baseboard heaters (mask around)'],
+  ['rejillas','AC grilles / vents (remove, paint, reinstall)']
 ];
 const REPAIRS = [
   ['parcheCh','Small patches (nail hole / coin)'],
@@ -45,7 +46,7 @@ const REPAIRS = [
   ['parcheGr','Large patches (bigger than a sheet of paper)'],
   ['grietas','Wall cracks'],
   ['grietasTecho','Ceiling cracks (patch + texture + repaint that ceiling)'],
-  ['textura','Special texture match — EXTRA (each repair area)']
+  ['textura','Special texture match — EXTRA (count WALLS, not patches)']
 ];
 const COND_IN = ['Big color change','Needs primer','Popcorn ceiling','Damaged texture','Stains / moisture','Lots of furniture','Occupied home','Wallpaper on wall','Knotty / stained wood (needs stain-blocking primer)','Wall decor to remove'];
 
@@ -73,6 +74,8 @@ const EXTRA_SIZE = ['Small','Medium','Large','Whole wall'];
 const SKIM = 'Skim coat';
 const SKIM_SIZE = [{v:'Spot',d:'up to 2×2 ft'},{v:'Section',d:'about 4×4 ft'},{v:'Half wall',d:'half of one wall'},{v:'Whole wall',d:'one wall'},{v:'Whole room',d:'all walls of this room'}];
 const isSkim = x => x.tipo===SKIM;
+const EXT_ONLY = ['Stucco crack','Rust on metal','Rotten wood'];
+const DUP_REPAIR = ['Stucco crack','Map cracking (many fine cracks)','Old patch that shows','Hole / dent'];
 const SHUT_TYPE = ['Accordion','Storm panels','Roll-down','Bahama / colonial'];
 const SHUT_PREP = [
   {v:'Clean and paint only', d:'good condition'},
@@ -274,7 +277,7 @@ function extraHTML(a,x,k){
   const ph=phHTML(a.fotos.filter(f=>f.ex===x.id));
   return `<div class="extra" data-ex="${x.id}">
     <div class="extra-top"><b>Extra ${k+1}</b>
-      <select data-xf="tipo" aria-label="Extra work type">${EXTRA_TYPES.filter(t=>t!==SKIM||!isOut(a)||isSkim(x)).map(t=>`<option ${x.tipo===t?'selected':''}>${t}</option>`).join('')}</select>
+      <select data-xf="tipo" aria-label="Extra work type">${EXTRA_TYPES.filter(t=>(t!==SKIM||!isOut(a)||isSkim(x))&&(isOut(a)||!EXT_ONLY.includes(t)||x.tipo===t)).map(t=>`<option ${x.tipo===t?'selected':''}>${t}</option>`).join('')}</select>
       <button class="del" data-delex="${x.id}">Delete</button></div>
     ${isSkim(x)?`<p class="mini">How much of the wall needs skim coat? Take one photo that shows the WHOLE area so the price can be checked.</p>${chips(SKIM_SIZE, v=>x.tam===v, 'xtam')}`:chips(EXTRA_SIZE, v=>x.tam===v, 'xtam')}
     <div class="photos">${ph}</div>
@@ -387,11 +390,11 @@ function areaHTML(a,i){
       <div class="sub">Shutter type</div>${chips(SHUT_TYPE, v=>a.shutTipo===v, 'sht')}
       <div class="sub">Shutter prep</div>${chips(SHUT_PREP, v=>a.shutPrep===v, 'shp')}`:''}
       ${out?'':`<div class="sub">Repairs</div>${steppers(REPAIRS, a.cnt)}`}
-      ${!out&&(a.cnt.textura||0)>0?`<div class="sub">Which texture? (extra charge)</div><p class="mini">Count each patch or crack area that needs the special texture. Ceiling cracks already include texture.</p>${chips(TEXTURES, v=>(a.textura||'Knockdown')===v, 'tex')}`:''}
+      ${!out&&(a.cnt.textura||0)>0?`<div class="sub">Which texture? (extra charge)</div><p class="mini">Count each WALL that needs the special texture after the repairs, not each patch (most rooms: 1 or 2). Ceiling cracks already include texture.</p>${chips(TEXTURES, v=>(a.textura||'Knockdown')===v, 'tex')}`:''}
       ${out&&(a.cnt.texturaExt||0)>0?`<div class="sub">Which stucco texture? (extra charge)</div>${chips(STUCCO_TEX, v=>(a.texturaExt||'Sand finish')===v, 'etex')}`:''}
       <div class="sub">Condition</div>${chips(out?COND_OUT:COND_IN, v=>a.cond.includes(v), 'cond')}
       <div class="sub">Extra work / details</div>
-      <p class="mini">Cracks, rust, rotten wood, peeling paint… Each detail with its own photo so it can be priced separately.</p>
+      <p class="mini">${out?'Cracks, rust, rotten wood, peeling paint… Each detail with its own photo so it can be priced separately.':'Only work that is NOT counted above. Patches, cracks, texture and AC grilles go in the counts, so do not add them here again. If a spot only needs paint, write it in the Note instead.'}</p>
       ${a.extras.map((x,k)=>extraHTML(a,x,k)).join('')}
       <button class="btn-extra" data-addex>+ Add extra work</button>
       <div class="sub">Note</div><textarea rows="2" data-f="nota" placeholder="Anything important for the estimate…">${esc(a.nota)}</textarea>
@@ -415,6 +418,8 @@ function renderChecks(){
   const wpOdd = A.filter(a=>isWp(a)&&(a.wpRows||[]).some(r=>wpRowNotes(r).some(n=>n.warn))).map(a=>a.nombre);
   const cabNo = A.filter(a=>isCab(a)&&!['gabPuertas','gabCajones','cabVidrio','cabPaneles'].some(k=>(a.cnt||{})[k]>0)&&(a.cabRun||'Medium')==='None').map(a=>a.nombre);
   const skNo = A.flatMap(a=>(a.extras||[]).filter(x=>isSkim(x)&&!a.fotos.some(f=>f.ex===x.id)).map(()=>a.nombre));
+  const dupX = A.filter(a=>!isOut(a)&&!isWp(a)&&!isCab(a)&&(a.extras||[]).some(x=>DUP_REPAIR.includes(x.tipo))&&['parcheCh','parcheMd','parcheGr','grietas','textura'].some(k=>(a.cnt||{})[k]>0)).map(a=>a.nombre);
+  const texHi = A.filter(a=>!isOut(a)&&((a.cnt||{}).textura||0)>4).map(a=>a.nombre);
   const items=[
     [!!c.nombre.trim(),'Customer name'],
     [!!c.dir.trim(),'Address'],
@@ -423,6 +428,8 @@ function renderChecks(){
     ...(A.some(isWp) ? [[wpNo.length===0, wpNo.length? `Wallpaper needs measurements: ${wpNo.join(', ')}` : 'Wallpaper measured']] : []),
     ...(wpBad.length ? [[false, `Wallpaper size can't be read: ${wpBad.join(', ')}`]] : []),
     ...(wpOdd.length ? [[false, `Check wallpaper sizes (feet or inches?): ${wpOdd.join(', ')}`]] : []),
+    ...(dupX.length ? [[false, `Extra work may repeat repairs you already counted (delete it if it is the same spot): ${dupX.join(', ')}`]] : []),
+    ...(texHi.length ? [[false, `Texture match is counted per WALL, not per patch. Check: ${texHi.join(', ')}`]] : []),
     ...(A.some(a=>(a.extras||[]).some(isSkim)) ? [[skNo.length===0, skNo.length? `Skim coat needs a detail photo: ${skNo.join(', ')}` : 'Skim coat photo taken']] : []),
     [A.length>0 && noPh.length===0, noPh.length? `Missing ${tipo==='despues'?'AFTER':'BEFORE'} photo: ${noPh.join(', ')}` : `${tipo==='despues'?'AFTER':'BEFORE'} photos in every area`]
   ];
